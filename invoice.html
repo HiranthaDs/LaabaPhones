@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Laaba Phones - Digital Invoice</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --win-blue: #0078D4;
+            --win-blue-hover: #106EBE;
+            --win-bg: #E5E5E5;
+        }
+
+        body {
+            font-family: 'Inter', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--win-bg); 
+            color: #201F1E;
+            margin: 0;
+            padding: 0;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Hide scrollbars for cleaner web UI */
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* STRICT PRINTING STYLES - GUARANTEED EXACT A4 */
+        @media print {
+            @page { size: A4 portrait; margin: 0; }
+            html, body {
+                width: 210mm !important;
+                height: 297mm !important;
+                max-height: 297mm !important;
+                background-color: #ffffff !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow: hidden !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            .no-print { display: none !important; }
+            .invoice-wrapper {
+                display: block !important;
+                overflow: visible !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                background: none !important;
+            }
+            .invoice-page { 
+                width: 210mm !important; 
+                height: 297mm !important;
+                max-height: 297mm !important;
+                background-color: #fffae6 !important;
+                box-shadow: none !important;
+                margin: 0 !important;
+                padding: 15mm 15mm !important;
+                border-radius: 0 !important;
+                position: absolute;
+                top: 0; left: 0; right: 0; bottom: 0;
+                display: flex !important;
+                flex-direction: column !important;
+                page-break-after: avoid !important;
+                page-break-inside: avoid !important;
+            }
+            /* Force row layouts on print even if stacked on mobile */
+            .print-row { flex-direction: row !important; }
+            .print-items-end { align-items: flex-end !important; }
+            .print-w-45 { width: 45% !important; }
+            .print-w-55 { width: 55% !important; }
+            .print-overflow-visible { overflow: visible !important; }
+            * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useCallback } = React;
+
+        // YOUR GOOGLE SHEET CSV LINK
+        const CLIENTS_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQBiFhU6_yiNHZ7tZQf3KflrbC067qH2VRXUG5bvV7O91qAqb_JOyN9eS_jkAO9ja8sez6pQuL25jVo/pub?output=csv";
+
+        // Minimalist Icons
+        const Icons = {
+            Download: () => <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>,
+            Alert: () => <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-red-500"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>,
+            Star: () => <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-yellow-500"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        };
+
+        // --- Bulletproof Error Boundary ---
+        class ErrorBoundary extends React.Component {
+            constructor(props) {
+                super(props);
+                this.state = { hasError: false, error: null };
+            }
+            static getDerivedStateFromError(error) {
+                return { hasError: true, error };
+            }
+            render() {
+                if (this.state.hasError) {
+                    return (
+                        <div className="min-h-screen bg-gray-100 flex items-center justify-center p-6">
+                            <div className="bg-white p-8 rounded-2xl shadow-xl w-full max-w-lg border border-red-200 text-center">
+                                <div className="flex justify-center mb-4"><Icons.Alert /></div>
+                                <h2 className="text-xl font-black text-gray-900 mb-2">Rendering Error</h2>
+                                <p className="text-sm text-gray-600 mb-4">We encountered a problem displaying this invoice data.</p>
+                                <div className="bg-gray-50 p-4 rounded-lg overflow-x-auto text-xs font-mono text-red-600 text-left mb-6">
+                                    {this.state.error?.toString()}
+                                </div>
+                                <button onClick={() => window.location.reload()} className="w-full py-3 bg-gray-900 text-white font-bold rounded-xl shadow-md">Reload Page</button>
+                            </div>
+                        </div>
+                    );
+                }
+                return this.props.children;
+            }
+        }
+
+        // --- Robust Helpers ---
+        function parseCSV(str) {
+            const arr = [];
+            let quote = false;
+            let col = 0, row = 0;
+            for (let c = 0; c < str.length; c++) {
+                let cc = str[c], nc = str[c+1];
+                arr[row] = arr[row] || [];
+                arr[row][col] = arr[row][col] || '';
+                if (cc == '"' && quote && nc == '"') { arr[row][col] += cc; ++c; continue; }
+                if (cc == '"') { quote = !quote; continue; }
+                if (cc == ',' && !quote) { ++col; continue; }
+                if (cc == '\r' && nc == '\n' && !quote) { ++row; col = 0; ++c; continue; }
+                if (cc == '\n' && !quote) { ++row; col = 0; continue; }
+                if (cc == '\r' && !quote) { ++row; col = 0; continue; }
+                arr[row][col] += cc;
+            }
+            return arr;
+        }
+
+        const formatSpecsForPdf = (specsStr) => {
+            if (!specsStr) return "";
+            if (typeof specsStr === 'object') {
+                let display = [];
+                if (specsStr.RAM) display.push(`${specsStr.RAM} RAM`);
+                if (specsStr.ROM) display.push(`${specsStr.ROM} ROM`);
+                return display.join(' • ');
+            }
+            const str = String(specsStr);
+            if (str.startsWith('{')) {
+                try {
+                    const parsed = JSON.parse(str);
+                    let display = [];
+                    if (parsed.RAM) display.push(`${parsed.RAM} RAM`);
+                    if (parsed.ROM) display.push(`${parsed.ROM} ROM`);
+                    return display.join(' • ');
+                } catch (e) { return str; }
+            }
+            return str;
+        };
+
+        const safePrice = (priceVal) => {
+            const num = parseFloat(String(priceVal || '0').replace(/[^0-9.-]+/g,""));
+            return isNaN(num) ? 0 : num;
+        };
+
+        const getInvoiceLink = (id) => {
+            const path = window.location.pathname;
+            const dir = path.substring(0, path.lastIndexOf('/'));
+            return `${window.location.origin}${dir}/invoice.html?id=${id || ''}`;
+        };
+
+        const App = () => {
+            const [invoiceData, setInvoiceData] = useState(null);
+            const [loading, setLoading] = useState(true);
+            const [error, setError] = useState("");
+            const [qrLoaded, setQrLoaded] = useState(false);
+
+            const fetchInvoice = useCallback(async () => {
+                setLoading(true);
+                setError("");
+                try {
+                    const urlParams = new URLSearchParams(window.location.search);
+                    const targetId = urlParams.get('id');
+
+                    if (!targetId) {
+                        setError("No Invoice ID provided in the link.");
+                        setLoading(false);
+                        return;
+                    }
+
+                    // CACHE BUSTING: Append a timestamp to bypass browser cache
+                    const cacheBuster = `&_t=${new Date().getTime()}`;
+                    const res = await fetch(CLIENTS_CSV_URL + cacheBuster, {
+                        cache: 'no-store',
+                        headers: {
+                            'Pragma': 'no-cache',
+                            'Cache-Control': 'no-cache'
+                        }
+                    });
+                    
+                    if (!res.ok) throw new Error("Could not connect to the server.");
+                    
+                    const text = await res.text();
+                    const rows = parseCSV(text);
+                    
+                    let found = null;
+                    
+                    for (let i = rows.length - 1; i >= 0; i--) {
+                        if (rows[i] && rows[i].length > 0 && rows[i][0]) {
+                            try {
+                                const rawJson = String(rows[i][0]).trim();
+                                if (rawJson.startsWith('{') && rawJson.endsWith('}')) {
+                                    const data = JSON.parse(rawJson);
+                                    if (data && data.invoiceId === targetId) {
+                                        found = data;
+                                        break;
+                                    }
+                                }
+                            } catch(e) {
+                                // Skip corrupt rows silently
+                            }
+                        }
+                    }
+
+                    if (found) {
+                        setInvoiceData(found);
+                        const safeClientName = String(found.name || found.client?.name || 'Customer').replace(/[^a-zA-Z0-9]/g, '_');
+                        document.title = `Invoice_${safeClientName}_${found.invoiceId}`;
+                    } else {
+                        setError(`Invoice ${targetId} could not be found in our database. It may have been deleted or is incorrect.`);
+                    }
+                } catch (e) {
+                    setError("Failed to connect to Laaba Phones database. Please try again.");
+                }
+                setLoading(false);
+            }, []);
+
+            useEffect(() => {
+                fetchInvoice();
+            }, [fetchInvoice]);
+
+            const handleDownloadPdf = () => {
+                window.print();
+            };
+
+            // 1. Loading UI
+            if (loading) {
+                return (
+                    <div className="min-h-screen bg-[#f3f4f6] flex flex-col items-center justify-center p-6">
+                        <div className="w-12 h-12 border-[4px] border-[#0078D4] border-t-transparent rounded-full animate-spin mb-4"></div>
+                        <p className="text-gray-900 font-bold text-sm tracking-wide">Loading Official Document...</p>
+                    </div>
+                );
+            }
+
+            // 2. Error UI
+            if (error || !invoiceData) {
+                return (
+                    <div className="min-h-screen flex items-center justify-center p-6 bg-[#f3f4f6]">
+                        <div className="bg-white p-8 rounded-2xl shadow-xl max-w-md w-full text-center border border-gray-200">
+                            <div className="flex justify-center mb-4"><Icons.Alert /></div>
+                            <h2 className="text-xl font-black text-gray-900 mb-2">Document Not Found</h2>
+                            <p className="text-gray-500 text-sm mb-6 leading-relaxed font-medium">{error}</p>
+                            <button onClick={fetchInvoice} className="w-full py-3 bg-[#0078D4] hover:bg-[#106EBE] text-white font-bold rounded-xl transition-colors shadow-md">Try Again</button>
+                        </div>
+                    </div>
+                );
+            }
+
+            // 3. Safe Destructuring
+            const client = invoiceData?.client || {};
+            const purchasedItems = Array.isArray(invoiceData?.purchasedItems) ? invoiceData.purchasedItems : [];
+            const totalPrice = safePrice(invoiceData?.totalPrice || invoiceData?.total);
+            const displayDiscount = safePrice(invoiceData?.discount);
+            const displaySubTotal = invoiceData?.subTotal ? safePrice(invoiceData.subTotal) : totalPrice + displayDiscount;
+            
+            const totalQuantity = invoiceData?.totalQuantity || invoiceData?.totalQty || 0;
+            const date = invoiceData?.date || "";
+            const invoiceId = invoiceData?.invoiceId || "";
+            
+            const clientName = invoiceData?.name || client?.name || '-';
+            const clientPhone = invoiceData?.phone || client?.phone || '-';
+            const clientEmail = invoiceData?.email || client?.email || '';
+            const paymentMethod = invoiceData?.paymentMethod || client?.paymentMethod || 'CASH';
+
+            return (
+                <div className="min-h-screen py-4 sm:py-8 px-2 sm:px-6 flex flex-col items-center invoice-wrapper">
+                    
+                    {/* Floating Action Buttons (Web Only) */}
+                    <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:absolute sm:top-6 sm:right-6 sm:bottom-auto flex flex-row gap-3 no-print z-50">
+                        <button onClick={fetchInvoice} className="flex items-center justify-center w-12 h-12 bg-white border border-gray-200 text-gray-700 hover:text-blue-600 rounded-xl sm:rounded-full shadow-[0_4px_12px_rgba(0,0,0,0.1)] hover:bg-gray-50 transition-transform hover:-translate-y-1" title="Refresh Invoice Data">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                        </button>
+
+                        <a href="https://g.page/r/your-google-review-link" target="_blank" rel="noreferrer" className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-white border border-gray-200 text-gray-900 px-5 py-3 rounded-xl sm:rounded-full shadow-[0_4px_12px_rgba(0,0,0,0.1)] hover:bg-gray-50 transition-all font-bold text-sm no-underline">
+                            <Icons.Star /> Review Us
+                        </a>
+                        <button onClick={handleDownloadPdf} className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-[#0078D4] hover:bg-[#106EBE] text-white px-6 py-3 rounded-xl sm:rounded-full shadow-[0_8px_20px_rgba(37,99,235,0.4)] transition-transform hover:-translate-y-1 font-bold text-sm border-none">
+                            <Icons.Download /> Save PDF
+                        </button>
+                    </div>
+
+                    <p className="text-gray-500 text-[10px] sm:text-xs font-semibold uppercase tracking-widest mb-4 no-print text-center w-full">
+                        Scroll horizontally to view the full document
+                    </p>
+
+                    {/* ============================================================================
+                        🖨️ UNIFIED A4 INVOICE PAPER 🖨️
+                        ============================================================================ */}
+                    <div className="w-full overflow-x-auto hide-scrollbar flex justify-start sm:justify-center pb-24 sm:pb-0 print-overflow-visible">
+                        
+                        <div className="invoice-page shrink-0 relative bg-[#fffae6] w-full max-w-[210mm] min-h-[297mm] p-5 sm:p-[15mm] shadow-2xl sm:rounded-xl print:rounded-none box-border flex flex-col overflow-hidden text-[#111827]">
+                            
+                            {/* Background Watermark */}
+                            <div className="absolute inset-0 flex items-center justify-center opacity-[0.03] pointer-events-none z-0">
+                                <img src="logo watermark.png" alt="" className="w-[75%] object-contain grayscale" onError={(e) => e.target.style.display='none'} />
+                            </div>
+
+                            {/* Inner flex container to push footer to bottom */}
+                            <div className="relative z-10 flex flex-col w-full h-full flex-1">
+                                
+                                {/* --- TOP HEADER --- */}
+                                <div className="shrink-0 flex flex-col sm:flex-row print-row justify-between items-start sm:items-center border-b-[2px] border-gray-800 pb-4 mb-5 gap-4">
+                                    <div className="flex items-center gap-4">
+                                        <img src="logo.png" alt="Logo" className="h-[50px] w-[50px] sm:h-[60px] sm:w-[60px] object-contain" onError={(e) => e.target.style.display='none'} />
+                                        <div className="leading-tight">
+                                            <h1 className="text-[22px] sm:text-[28px] font-black text-gray-900 tracking-tighter uppercase mb-0.5">Laaba Phones</h1>
+                                            <p className="text-[9px] sm:text-[10px] text-gray-600 font-semibold">32, Minuwangoda Road, Gampaha.</p>
+                                            <p className="text-[9px] sm:text-[10px] text-gray-600 font-semibold">0779019714 / 0702528181</p>
+                                        </div>
+                                    </div>
+                                    
+                                    <div className="flex items-center justify-between w-full sm:w-auto gap-4 sm:gap-6">
+                                        <div className="text-left sm:text-right">
+                                            <h2 className="text-[18px] sm:text-[24px] font-black text-[#007aff] tracking-widest uppercase leading-none mb-1.5">INVOICE</h2>
+                                            <div className="flex flex-col gap-[2px] text-[8px] sm:text-[10px] text-gray-800 font-medium">
+                                                <div className="flex sm:justify-end gap-2"><span className="text-gray-500 uppercase tracking-widest text-[7px] sm:text-[8px] font-bold">Invoice No:</span><span className="font-bold">{invoiceId}</span></div>
+                                                <div className="flex sm:justify-end gap-2"><span className="text-gray-500 uppercase tracking-widest text-[7px] sm:text-[8px] font-bold">Date:</span><span className="font-bold">{date}</span></div>
+                                            </div>
+                                        </div>
+                                        <div className="border border-gray-300 p-1.5 bg-white rounded shadow-sm shrink-0">
+                                            <img 
+                                                src={`https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${encodeURIComponent(getInvoiceLink(invoiceId))}`} 
+                                                alt="QR" 
+                                                onLoad={() => setQrLoaded(true)}
+                                                onError={() => setQrLoaded(true)}
+                                                className="w-[45px] h-[45px] sm:w-[50px] sm:h-[50px] object-contain" 
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* --- CLIENT & PAYMENT INFO --- */}
+                                <div className="shrink-0 flex flex-col sm:flex-row print-row justify-between items-start mb-5 gap-4">
+                                    <div className="flex flex-col text-gray-900 leading-tight w-full sm:w-auto">
+                                        <h3 className="text-[9px] font-black text-gray-500 uppercase tracking-widest mb-1.5 border-b border-gray-300 pb-0.5 inline-block w-full sm:w-48">BILL TO</h3>
+                                        <span className="text-[14px] sm:text-[16px] font-black mb-1">{clientName}</span>
+                                        <span className="text-[10px] sm:text-[11px] font-semibold text-gray-700">{clientPhone}</span>
+                                        {clientEmail && <span className="text-[10px] sm:text-[11px] font-semibold text-gray-600">{clientEmail}</span>}
+                                    </div>
+                                    <div className="text-left sm:text-right w-full sm:w-auto">
+                                        <h3 className="text-[9px] font-black text-gray-500 uppercase tracking-widest mb-1.5 border-b border-gray-300 pb-0.5 block">PAYMENT METHOD</h3>
+                                        <span className="text-[14px] sm:text-[16px] font-black text-[#007aff] uppercase mt-1 block tracking-wider">{paymentMethod}</span>
+                                    </div>
+                                </div>
+
+                                {/* --- ITEMS TABLE --- */}
+                                <div className="flex-1 min-h-[150px] w-full overflow-x-auto hide-scrollbar print-overflow-visible">
+                                    <table className="w-full text-[10px] sm:text-[11px] border-collapse min-w-[500px]">
+                                        <thead>
+                                            <tr className="border-b-[2px] border-gray-800 text-gray-900">
+                                                <th className="py-2.5 px-1 text-left font-black w-[35%] uppercase tracking-wider text-[8px] sm:text-[9px]">Description</th>
+                                                <th className="py-2.5 px-1 text-left font-black w-[25%] uppercase tracking-wider text-[8px] sm:text-[9px]">Serial / ID</th>
+                                                <th className="py-2.5 px-1 text-left font-black w-[20%] uppercase tracking-wider text-[8px] sm:text-[9px]">Warranty</th>
+                                                <th className="py-2.5 px-1 text-center font-black w-[5%] uppercase tracking-wider text-[8px] sm:text-[9px]">Qty</th>
+                                                <th className="py-2.5 px-1 text-right font-black w-[15%] uppercase tracking-wider text-[8px] sm:text-[9px]">Price (LKR)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {purchasedItems?.map((item, idx) => {
+                                                const wText = [];
+                                                if (item?.warranty?.p2p && item.warranty.p2p !== 'None') wText.push(`Phone to Phone: ${item.warranty.p2p}`);
+                                                if (item?.warranty?.battery && item.warranty.battery !== 'None') wText.push(`Battery: ${item.warranty.battery}`);
+                                                if (item?.warranty?.software && item.warranty.software !== 'None') wText.push(`Software: ${item.warranty.software}`);
+                                                if (item?.warranty?.global && item.warranty.global !== 'None') wText.push(`Warranty: ${item.warranty.global}`);
+                                                
+                                                const itemDiscount = safePrice(item?.itemDiscount);
+                                                const basePrice = safePrice(item?.Price);
+
+                                                return (
+                                                    <tr key={idx} className="border-b border-gray-300 align-top text-gray-900">
+                                                        <td className="py-3 px-1 pr-3">
+                                                            <div className="font-bold text-[11px] sm:text-[12px] leading-tight mb-1">
+                                                                {item?.isExchange && <span className="mr-1 text-[8px] sm:text-[9px] font-black text-green-700 bg-green-100 px-1 rounded uppercase">[EXCHANGE]</span>}
+                                                                {item?.Brand} {item?.Model}
+                                                            </div>
+                                                            <div className="text-[8.5px] sm:text-[9.5px] text-gray-600 font-medium">{formatSpecsForPdf(item?.Specs)} {item?.Color ? `| ${item.Color}` : ''}</div>
+                                                        </td>
+                                                        <td className="py-3 px-1 pr-3 font-mono text-[9px] sm:text-[10px] break-words max-w-[130px] font-bold text-gray-700">{item?.displayImei || item?.["IMEI or Item Code"]}</td>
+                                                        <td className="py-3 px-1 pr-3">
+                                                            {!item?.isExchange ? (
+                                                                <div className="text-[8px] sm:text-[9px] font-semibold text-gray-700 leading-snug flex flex-col gap-0.5">
+                                                                    {wText.length > 0 ? wText.map((w, i) => <div key={i}>{w}</div>) : <span className="text-gray-400 italic font-medium">N/A</span>}
+                                                                </div>
+                                                            ) : (
+                                                                <span className="text-[8.5px] text-gray-400 italic">N/A</span>
+                                                            )}
+                                                        </td>
+                                                        <td className="py-3 px-1 text-center font-black text-[10px] sm:text-[11px]">{item?.cartQty || 1}</td>
+                                                        <td className="py-3 px-1 text-right">
+                                                            {item?.isExchange ? (
+                                                                <span className="font-black text-green-700 text-[11px] sm:text-[12px]">- {(basePrice).toLocaleString()}</span>
+                                                            ) : itemDiscount > 0 ? (
+                                                                <div className="flex flex-col items-end leading-tight">
+                                                                    <span className="text-[8.5px] text-red-500 line-through font-bold">{(basePrice).toLocaleString()}</span>
+                                                                    <span className="font-black text-gray-900 text-[11px] sm:text-[12px]">{(basePrice - itemDiscount).toLocaleString()}</span>
+                                                                </div>
+                                                            ) : (
+                                                                <span className="font-black text-gray-900 text-[11px] sm:text-[12px]">{(basePrice).toLocaleString()}</span>
+                                                            )}
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                {/* --- TOTALS SUMMARY --- */}
+                                <div className="flex justify-end mb-6 shrink-0 mt-4">
+                                    <div className="w-64 border-t border-gray-400 pt-2">
+                                        <div className="flex justify-between text-[11px] text-gray-700 mb-1">
+                                            <span className="font-semibold uppercase tracking-wider">Total Quantity:</span>
+                                            <span className="font-bold text-gray-900">{totalQuantity}</span>
+                                        </div>
+                                        <div className="flex justify-between text-[11px] text-gray-700 mb-1">
+                                            <span className="font-semibold uppercase tracking-wider">Subtotal:</span>
+                                            <span className={`font-bold ${displaySubTotal < 0 ? 'text-green-600' : 'text-gray-900'}`}>
+                                                {displaySubTotal < 0 ? '+ LKR ' : 'LKR '} {Math.abs(displaySubTotal).toLocaleString()}
+                                            </span>
+                                        </div>
+                                        {displayDiscount > 0 && (
+                                            <div className="flex justify-between text-[11px] text-red-600 mb-1">
+                                                <span className="font-semibold uppercase tracking-wider">Discount:</span>
+                                                <span className="font-bold">- LKR {displayDiscount.toLocaleString()}</span>
+                                            </div>
+                                        )}
+                                        <div className="flex justify-between items-baseline mt-1 pt-1 border-t border-gray-300 border-dashed">
+                                            <span className="text-xs font-bold text-gray-800 uppercase tracking-wider">{totalPrice < 0 ? 'Amount to Pay' : 'Grand Total'}:</span>
+                                            <span className={`text-lg font-black tracking-tight ${totalPrice < 0 ? 'text-green-600' : 'text-[#007aff]'}`}>
+                                                {totalPrice < 0 ? '+ LKR ' : 'LKR '} {Math.abs(totalPrice).toLocaleString()}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* --- FOOTER GRID --- */}
+                                <div className="flex flex-col sm:flex-row print-row gap-6 mt-auto shrink-0 text-[9px] text-gray-800 items-end">
+                                    
+                                    {/* Left Side: Bank Details, Reviews, Map, Signatures */}
+                                    <div className="w-full sm:w-[45%] print-w-45 flex flex-col justify-between self-stretch">
+                                        <div className="flex flex-col gap-4">
+                                            {/* Bank Details Box */}
+                                            <div>
+                                                <h4 className="font-bold text-[9px] uppercase tracking-widest text-gray-500 mb-1 border-b border-gray-300 pb-0.5 inline-block">Bank Details</h4>
+                                                <div className="flex flex-col text-[10px] mt-1 leading-tight">
+                                                    <span className="font-bold text-gray-900">A. W. S. R. Hemantha</span>
+                                                    <span className="text-gray-700">Commercial Bank - Gampaha</span>
+                                                    <span className="font-mono font-bold text-gray-900 mt-1 tracking-widest">8020423977</span>
+                                                </div>
+                                            </div>
+
+                                            <div className="flex flex-col gap-3">
+                                                {/* Google Review Badge */}
+                                                <div className="flex items-center gap-3">
+                                                    <img src="Google reviews.png" alt="QR Code" className="w-[40px] h-[40px] object-contain rounded border border-gray-200" onError={(e) => e.target.style.display='none'} />
+                                                    <div>
+                                                        <div className="flex items-center gap-1.5 mb-0.5">
+                                                            <img src="google.png" alt="G" className="w-[12px] h-[12px] object-contain" onError={(e) => e.target.style.display='none'} />
+                                                            <span className="font-bold text-[9px] text-gray-900 tracking-wide uppercase">Review us on Google</span>
+                                                        </div>
+                                                        <p className="text-[8px] font-medium text-gray-500 leading-tight">Scan the QR code to share your experience!</p>
+                                                    </div>
+                                                </div>
+
+                                                {/* Google Map Badge */}
+                                                <div className="flex items-center gap-3">
+                                                    <img src="Map Qr.png" alt="Map QR Code" className="w-[40px] h-[40px] object-contain rounded border border-gray-200" onError={(e) => e.target.style.display='none'} />
+                                                    <div>
+                                                        <div className="flex items-center gap-1.5 mb-0.5">
+                                                            <img src="googlemap.png" alt="Map" className="w-[12px] h-[12px] object-contain" onError={(e) => e.target.style.display='none'} />
+                                                            <span className="font-bold text-[9px] text-gray-900 tracking-wide uppercase">Find Us on Map</span>
+                                                        </div>
+                                                        <p className="text-[8px] font-medium text-gray-500 leading-tight">Scan the QR code to get directions to our store!</p>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Signatures */}
+                                        <div className="flex gap-6 mt-16">
+                                            <div className="flex-1 border-t border-gray-400 pt-1.5 text-center">
+                                                <span className="font-bold text-[8.5px] text-gray-500 uppercase tracking-widest">Client Signature</span>
+                                            </div>
+                                            <div className="flex-1 border-t border-gray-400 pt-1.5 text-center">
+                                                <span className="font-bold text-[8.5px] text-gray-500 uppercase tracking-widest">Authorized Signature</span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Right Side: Warranty Expiry & Terms */}
+                                    <div className="w-full sm:w-[55%] print-w-55 relative">
+                                        <div className="absolute inset-0 flex items-center justify-center opacity-[0.05] pointer-events-none z-0">
+                                            <img src="Warranty.png" alt="" className="w-full object-contain" onError={(e) => e.target.style.display='none'} />
+                                        </div>
+                                        <div className="relative z-10 flex flex-col gap-4">
+                                            {/* Warranty Expiry Dates */}
+                                            <div>
+                                                <h4 className="font-black text-[10px] mb-1 text-gray-900 uppercase tracking-widest border-b border-gray-400 pb-0.5 inline-block">Warranty Expiry Dates</h4>
+                                                <div className="mt-1 flex flex-col gap-2">
+                                                    {purchasedItems?.map((item, idx) => {
+                                                        if (item?.isExchange) return null; // Don't print warranty for exchanges
+                                                        
+                                                        const hasWarranty = item?.warranty && (
+                                                            (item.warranty.p2p && item.warranty.p2p !== 'None') ||
+                                                            (item.warranty.battery && item.warranty.battery !== 'None') ||
+                                                            (item.warranty.software && item.warranty.software !== 'None') ||
+                                                            (item.warranty.global && item.warranty.global !== 'None')
+                                                        );
+
+                                                        if (!hasWarranty) return null;
+
+                                                        return (
+                                                            <div key={idx} className="text-[8.5px] leading-tight">
+                                                                <span className="font-bold text-gray-900 block mb-0.5">ID: {item.displayImei || item["IMEI or Item Code"]}</span>
+                                                                <div className="text-gray-700 flex flex-col gap-[1px]">
+                                                                    {item.warranty.p2p && item.warranty.p2p !== 'None' && <div><span className="font-medium text-gray-500">Phone to Phone Warranty:</span> {item.warranty.p2pEnd || item.warranty.p2p}</div>}
+                                                                    {item.warranty.battery && item.warranty.battery !== 'None' && <div><span className="font-medium text-gray-500">Battery Warranty:</span> {item.warranty.batteryEnd || item.warranty.battery}</div>}
+                                                                    {item.warranty.software && item.warranty.software !== 'None' && <div><span className="font-medium text-gray-500">Software Warranty:</span> {item.warranty.softwareEnd || item.warranty.software}</div>}
+                                                                    {item.warranty.global && item.warranty.global !== 'None' && <div><span className="font-medium text-gray-500">General Warranty:</span> {item.warranty.globalEnd || item.warranty.global}</div>}
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+
+                                            {/* Warranty Terms */}
+                                            <div className="text-[7.5px] leading-[1.15] text-gray-800 text-justify">
+                                                <h4 className="font-black text-[9px] mb-1 text-gray-900 uppercase tracking-widest border-b border-gray-400 pb-0.5 inline-block">Terms of Sale and Warranty</h4>
+                                                <ol className="list-decimal pl-3 space-y-[1px] font-medium text-gray-700 mt-1">
+                                                    <li>Warranty is valid only when the product is used under normal operating conditions.</li>
+                                                    <li>Display, Face ID, and Fingerprint ID issues are not covered under warranty.</li>
+                                                    <li>Physical damage such as cracks, dents, scratches, or signs of impact/dropping are not covered.</li>
+                                                    <li>Liquid or water damage, or any signs of moisture inside the device, are not covered.</li>
+                                                    <li>If the warranty sticker is missing, tampered with, or replaced, the warranty is void.</li>
+                                                    <li>Warranty claims require the device to be in a working (power-on) condition.</li>
+                                                    <li>Claims will not be accepted after the warranty period has expired.</li>
+                                                    <li>Proof of purchase must match the product’s serial number and identification labels.</li>
+                                                    <li>Damage caused by software modifications, third-party applications, or unauthorized programs is not covered.</li>
+                                                    <li>Damage due to external factors such as fire, natural disasters, or normal wear and tear (e.g., scratches or damage to screen, buttons, back cover, or accessories) is not covered.</li>
+                                                </ol>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            {/* Watermark text requested by user at very bottom right */}
+                            <div className="absolute bottom-2 right-2 text-[6px] text-gray-400 font-bold tracking-widest uppercase z-10 print-show">
+                                invoice hich web solutions 0716112113
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<ErrorBoundary><App /></ErrorBoundary>);
+    </script>
+</body>
+</html>

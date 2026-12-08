@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Laaba Smart Inventory Scanner</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Barcode Scanner Library -->
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-base: #f5f5f7;      
+            --bg-surface: #ffffff;   
+            --border-color: #d2d2d7; 
+            --accent: #007aff;       
+            --accent-hover: #005bb5; 
+            --text-main: #1d1d1f;    
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+            background-color: var(--bg-base);
+            color: var(--text-main);
+            margin: 0;
+            padding: 0;
+            -webkit-font-smoothing: antialiased;
+            overscroll-behavior-y: none;
+        }
+
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* Spacious Inputs exactly like POS System */
+        .pro-input, .pro-select {
+            background-color: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.75rem; 
+            color: var(--text-main);
+            font-size: 16px; /* Prevents auto-zoom on mobile */
+            padding: 0.75rem 1rem;
+            transition: all 0.2s ease;
+            width: 100%;
+            font-weight: 500;
+            appearance: auto; /* Allows native OS dropdown arrow */
+        }
+        .pro-input:focus, .pro-select:focus {
+            outline: none;
+            background-color: #ffffff;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.15);
+        }
+        .pro-input:disabled { opacity: 0.6; cursor: not-allowed; background-color: #f3f4f6; }
+
+        .pro-button {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            border-radius: 0.75rem; 
+            font-weight: 600;
+            transition: all 0.2s;
+            cursor: pointer;
+            padding: 0.75rem 1.5rem;
+            border: none;
+        }
+        .pro-button.primary {
+            background-color: var(--accent);
+            color: white;
+            box-shadow: 0 4px 14px rgba(0, 122, 255, 0.2);
+        }
+        .pro-button.primary:active { transform: scale(0.96); }
+        .pro-button.secondary {
+            background-color: #ffffff;
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+        }
+        .pro-button.secondary:active { background-color: #f1f5f9; }
+
+        .glass-overlay {
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+        }
+
+        .fab {
+            position: fixed;
+            bottom: 2rem;
+            right: 1.5rem;
+            width: 4rem;
+            height: 4rem;
+            background-color: var(--accent);
+            color: white;
+            border-radius: 9999px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 10px 25px rgba(0, 122, 255, 0.4);
+            cursor: pointer;
+            transition: transform 0.2s;
+            z-index: 40;
+        }
+        .fab:active { transform: scale(0.9); }
+
+        /* Scanner */
+        #reader-container { width: 100%; border-radius: 1rem; overflow: hidden; background: #000; position: relative;}
+        #reader-container video { object-fit: cover; border-radius: 1rem; width: 100%; height: 100%;}
+
+        /* iOS Animations */
+        .slide-in-right {
+            animation: slideInRight 0.35s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+        }
+        @keyframes slideInRight {
+            from { transform: translateX(100%); }
+            to { transform: translateX(0); }
+        }
+        .fade-in {
+            animation: fadeIn 0.2s ease forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        /* Toast HUD */
+        .ios-toast {
+            background: rgba(30, 30, 30, 0.85);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            color: white;
+            padding: 24px;
+            border-radius: 14px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            min-width: 160px;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        @keyframes popIn {
+            0% { opacity: 0; transform: scale(0.8); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+    </style>
+</head>
+<body>
+    <div id="root" class="h-full w-full relative min-h-screen"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useCallback } = React;
+
+        // ==========================================
+        const GOOGLE_APPS_SCRIPT_DEPLOY_URL = "https://script.google.com/macros/s/AKfycbwoZqwIw74-Bc014RLvg8A7sUwp0Q7VkY8oXUXW1J7qP_ey8dWYTohXAugVsG_z2Yvr/exec"; 
+        const INVENTORY_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQ8MxNm7DDUzkLb41-Cb_mDnIPF55tQyIJyB2X9359e8pP1S3YDIxVcBiTiYQ6NibxoeZb7VRKFEzuN/pub?output=csv";
+        // ==========================================
+
+        const Icons = {
+            Search: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>,
+            Plus: () => <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>,
+            Scan: () => <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><line x1="7" y1="12" x2="17" y2="12"></line></svg>,
+            Edit: () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>,
+            Trash: () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>,
+            Refresh: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>,
+            Loader: () => <svg className="animate-spin" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>,
+            Back: () => <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>,
+            Check: () => <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>,
+            AlertTriangle: () => <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-red-500"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" x2="12" y1="9" y2="13"/><line x1="12" x2="12.01" y1="17" y2="17"/></svg>
+        };
+
+        // --- HUGE DATA SET FOR SMART AUTOCOMPLETE ---
+        const DATASETS = {
+            Types: ["Mobile Phone", "Tablet", "Smartwatch", "Laptop", "Accessory", "Spare Part", "Service", "Audio", "Wearable", "Gaming", "Other"],
+            Categories: ["Smartphones", "Feature Phones", "Tablets", "Laptops", "Earbuds", "Headphones", "Bluetooth Speakers", "Chargers & Adapters", "Cables", "Cases & Covers", "Screen Protectors", "Power Banks", "Smartwatches", "Fitness Bands", "Batteries", "Displays", "Motherboards", "Camera Modules", "Keyboards", "Mice", "Other"],
+            Brands: ["Apple", "Samsung", "Xiaomi", "Huawei", "Google", "OnePlus", "Oppo", "Vivo", "Sony", "Nokia", "Motorola", "Realme", "Infinix", "Tecno", "Asus", "Lenovo", "LG", "HTC", "ZTE", "Itel", "Nothing", "Honor", "Poco", "JBL", "Bose", "Beats", "Sennheiser", "Anker", "Baseus", "Spigen", "Ugreen", "Belkin"],
+            Models: [
+                "iPhone 15 Pro Max", "iPhone 15 Pro", "iPhone 15 Plus", "iPhone 15",
+                "iPhone 14 Pro Max", "iPhone 14 Pro", "iPhone 14 Plus", "iPhone 14",
+                "iPhone 13 Pro Max", "iPhone 13 Pro", "iPhone 13", "iPhone 13 mini",
+                "iPhone 12 Pro Max", "iPhone 12 Pro", "iPhone 12", "iPhone 12 mini",
+                "iPhone 11 Pro Max", "iPhone 11 Pro", "iPhone 11",
+                "Galaxy S24 Ultra", "Galaxy S24+", "Galaxy S24",
+                "Galaxy S23 Ultra", "Galaxy S23+", "Galaxy S23", "Galaxy S23 FE",
+                "Galaxy S22 Ultra", "Galaxy S22+", "Galaxy S22",
+                "Galaxy Z Fold 5", "Galaxy Z Flip 5", "Galaxy Z Fold 4", "Galaxy Z Flip 4",
+                "Galaxy A54", "Galaxy A34", "Galaxy A14", "Galaxy A05",
+                "Pixel 8 Pro", "Pixel 8", "Pixel 7a", "Pixel 7 Pro", "Pixel 7",
+                "Redmi Note 13 Pro", "Redmi Note 12", "Poco X6 Pro", "Poco F5",
+                "iPad Pro 12.9", "iPad Pro 11", "iPad Air", "iPad mini", "Galaxy Tab S9"
+            ],
+            Colors: ["Black", "Midnight Black", "Phantom Black", "Space Black", "Matte Black", "White", "Pearl White", "Ceramic White", "Silver", "Titanium Silver", "Space Gray", "Graphite", "Platinum", "Gold", "Rose Gold", "Champagne Gold", "Bronze", "Blue", "Pacific Blue", "Sierra Blue", "Midnight Blue", "Sky Blue", "Red", "Product(RED)", "Crimson Red", "Green", "Alpine Green", "Midnight Green", "Emerald Green", "Yellow", "Purple", "Deep Purple", "Violet", "Pink", "Orange", "Brown", "Clear", "Transparent"],
+            RAMs: ["1GB", "2GB", "3GB", "4GB", "6GB", "8GB", "12GB", "16GB", "24GB", "32GB"],
+            ROMs: ["8GB", "16GB", "32GB", "64GB", "128GB", "256GB", "512GB", "1TB", "2TB"],
+            Statuses: ["Available", "Sold", "Returned"]
+        };
+
+        // --- Custom Apple-style Autocomplete Component ---
+        const AutocompleteInput = ({ name, value, onChange, options, placeholder, type = "text", disabled = false, className = "" }) => {
+            const [show, setShow] = useState(false);
+            const [focus, setFocus] = useState(false);
+
+            const filtered = options.filter(o => o.toLowerCase().includes((value||'').toLowerCase()));
+            const exactMatch = filtered.length === 1 && filtered[0].toLowerCase() === (value||'').toLowerCase();
+
+            return (
+                <div className="relative">
+                    <input 
+                        name={name} value={value||''} onChange={onChange}
+                        onFocus={() => { setFocus(true); setShow(true); }}
+                        onBlur={() => setTimeout(() => setFocus(false), 200)}
+                        placeholder={placeholder} type={type} disabled={disabled}
+                        className={`pro-input ${className}`} autoComplete="off"
+                    />
+                    {focus && show && filtered.length > 0 && !exactMatch && !disabled && (
+                        <ul className="absolute z-50 w-full bg-white border border-gray-200 rounded-xl shadow-[0_8px_30px_rgba(0,0,0,0.12)] max-h-56 overflow-y-auto mt-1 fade-in py-1">
+                            {filtered.map(opt => (
+                                <li key={opt} 
+                                    onPointerDown={(e) => e.preventDefault()}
+                                    onClick={(e) => {
+                                        e.preventDefault();
+                                        onChange({ target: { name, value: opt } });
+                                        setShow(false);
+                                    }}
+                                    className="px-4 py-3 hover:bg-blue-50 active:bg-blue-100 cursor-pointer border-b border-gray-50 last:border-0 text-[15px] font-semibold text-gray-800 transition-colors"
+                                >
+                                    {opt}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </div>
+            )
+        }
+
+        // --- Helpers ---
+        function parseCSV(str) {
+            const arr = [];
+            let quote = false;
+            let col = 0, row = 0;
+            for (let c = 0; c < str.length; c++) {
+                let cc = str[c], nc = str[c+1];
+                arr[row] = arr[row] || [];
+                arr[row][col] = arr[row][col] || '';
+                if (cc == '"' && quote && nc == '"') { arr[row][col] += cc; ++c; continue; }
+                if (cc == '"') { quote = !quote; continue; }
+                if (cc == ',' && !quote) { ++col; continue; }
+                if (cc == '\r' && nc == '\n' && !quote) { ++row; col = 0; ++c; continue; }
+                if (cc == '\n' && !quote) { ++row; col = 0; continue; }
+                if (cc == '\r' && !quote) { ++row; col = 0; continue; }
+                arr[row][col] += cc;
+            }
+            return arr;
+        }
+
+        const mapHeaderName = (rawHeader) => {
+            const h = String(rawHeader).toLowerCase().trim();
+            if (h.includes('imei') || h.includes('code')) return 'IMEI or Item Code';
+            if (h.includes('status')) return 'Status';
+            if (h.includes('quantit') || h === 'qty') return 'Quantity';
+            if (h === 'price') return 'Price';
+            if (h === 'brand') return 'Brand';
+            if (h === 'model') return 'Model';
+            if (h === 'color') return 'Color';
+            if (h.includes('spec')) return 'Specs';
+            if (h.includes('categor')) return 'Category';
+            if (h.includes('note')) return 'Notes';
+            if (h.includes('select') || h.includes('type')) return 'Select Phone or item';
+            return String(rawHeader).trim();
+        };
+
+        const formatSpecsDisplay = (specsStr) => {
+            if (!specsStr) return "";
+            if (specsStr.startsWith('{')) {
+                try {
+                    const parsed = JSON.parse(specsStr);
+                    let display = [];
+                    if (parsed.RAM && parsed.RAM.trim() !== "" && parsed.RAM.trim().toLowerCase() !== "none") display.push(`${parsed.RAM} RAM`);
+                    if (parsed.ROM && parsed.ROM.trim() !== "" && parsed.ROM.trim().toLowerCase() !== "none") display.push(`${parsed.ROM} ROM`);
+                    if (parsed.Other && parsed.Other.trim() !== "") display.push(parsed.Other);
+                    return display.join(' • ');
+                } catch (e) { return specsStr; }
+            }
+            return specsStr;
+        };
+
+        const playBeep = () => {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(800, ctx.currentTime);
+                gain.gain.setValueAtTime(0.1, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + 0.1);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.1);
+            } catch(e) {}
+        };
+
+        // --- DIRECT CAMERA SCANNER COMPONENT ---
+        const BarcodeScanner = ({ onScan, onClose }) => {
+            useEffect(() => {
+                const html5QrCode = new Html5Qrcode("reader-container");
+                const config = { fps: 10, qrbox: { width: 280, height: 120 } };
+
+                html5QrCode.start({ facingMode: "environment" }, config, (decodedText) => {
+                    playBeep();
+                    html5QrCode.stop().then(() => {
+                        onScan(decodedText);
+                    }).catch(err => console.log(err));
+                }).catch((err) => {
+                    console.error("Camera error:", err);
+                    alert("Camera access denied or unavailable.");
+                    onClose();
+                });
+
+                return () => {
+                    if (html5QrCode.isScanning) {
+                        html5QrCode.stop().catch(e => console.log(e));
+                    }
+                };
+            }, [onScan, onClose]);
+
+            return (
+                <div className="fixed inset-0 bg-black z-[100] flex flex-col fade-in">
+                    <div className="px-4 py-4 pt-safe flex justify-between items-center text-white bg-black/80 absolute top-0 w-full z-10 backdrop-blur-md">
+                        <button onClick={onClose} className="text-white text-lg font-medium px-2 py-1">Cancel</button>
+                        <span className="font-bold">Scan Barcode</span>
+                        <div className="w-12"></div>
+                    </div>
+                    
+                    <div className="flex-1 flex items-center justify-center bg-black relative">
+                        <div id="reader-container" className="w-full h-full absolute inset-0"></div>
+                        
+                        {/* Custom Aim Overlay */}
+                        <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+                            <div className="w-[280px] h-[120px] border-2 border-blue-500 rounded-2xl relative shadow-[0_0_0_9999px_rgba(0,0,0,0.6)]">
+                                <div className="absolute top-1/2 left-0 w-full h-[2px] bg-red-500/60 -translate-y-1/2 shadow-[0_0_8px_rgba(239,68,68,0.8)]"></div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div className="bg-black text-center pt-8 pb-12 px-6">
+                        <p className="text-gray-300 font-medium">Position the barcode within the frame to scan.</p>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- MAIN APP ---
+        const App = () => {
+            // Login States
+            const [isLoggedIn, setIsLoggedIn] = useState(false);
+            const [passwordInput, setPasswordInput] = useState("");
+            const [loginAttempts, setLoginAttempts] = useState(0);
+            const [lockoutTime, setLockoutTime] = useState(() => {
+                const stored = localStorage.getItem('laaba_scanner_lockout');
+                return stored ? parseInt(stored) : null;
+            });
+            const [timeRemaining, setTimeRemaining] = useState(0);
+
+            // App States
+            const [inventory, setInventory] = useState([]);
+            const [loading, setLoading] = useState(false);
+            const [actionLoading, setActionLoading] = useState(false);
+            const [search, setSearch] = useState("");
+            
+            // Modal States
+            const [modalOpen, setModalOpen] = useState(false);
+            const [editItem, setEditItem] = useState(null);
+            
+            // Toast HUD State
+            const [toast, setToast] = useState({ show: false, message: "", type: "success" });
+
+            const showToast = (message, type = "success") => {
+                setToast({ show: true, message, type });
+                if (type !== "loading") {
+                    setTimeout(() => setToast({ show: false, message: "", type: "success" }), 2000);
+                }
+            };
+
+            // Timer Effect for Lockout
+            useEffect(() => {
+                if (lockoutTime) {
+                    const interval = setInterval(() => {
+                        const remaining = Math.ceil((lockoutTime - Date.now()) / 1000);
+                        if (remaining <= 0) {
+                            setLockoutTime(null);
+                            setLoginAttempts(0);
+                            localStorage.removeItem('laaba_scanner_lockout');
+                            setTimeRemaining(0);
+                            clearInterval(interval);
+                        } else {
+                            setTimeRemaining(remaining);
+                        }
+                    }, 1000);
+                    return () => clearInterval(interval);
+                }
+            }, [lockoutTime]);
+
+            const fetchData = async (silent = false) => {
+                if (!silent) setLoading(true);
+                try {
+                    const cacheBuster = `&_t=${new Date().getTime()}`;
+                    const res = await fetch(INVENTORY_CSV_URL + cacheBuster, { cache: 'no-store', headers: { 'Pragma': 'no-cache', 'Cache-Control': 'no-store' } });
+                    const text = await res.text();
+
+                    const rows = parseCSV(text);
+                    const rawHeaders = rows[0] || [];
+                    const headers = rawHeaders.map(mapHeaderName);
+
+                    const data = rows.slice(1).map(row => {
+                        let obj = {};
+                        headers.forEach((header, index) => { obj[header] = String(row[index] || "").trim(); });
+                        return obj;
+                    }).filter(item => item["IMEI or Item Code"]); 
+
+                    setInventory(data.reverse()); 
+                } catch (error) {
+                    console.error("Fetch Data Error:", error);
+                    alert("System Error: Unable to fetch fresh data. Check connection.");
+                }
+                setLoading(false);
+            };
+
+            // Fetch data after successful login
+            useEffect(() => {
+                if (isLoggedIn) {
+                    fetchData();
+                }
+            }, [isLoggedIn]);
+
+            const handleLogin = (e) => {
+                e.preventDefault();
+                if (lockoutTime && Date.now() < lockoutTime) return;
+
+                if (passwordInput === 'LP2026') {
+                    setIsLoggedIn(true);
+                    setLoginAttempts(0);
+                    localStorage.removeItem('laaba_scanner_lockout');
+                    showToast("Access Granted", "success");
+                } else {
+                    const newAttempts = loginAttempts + 1;
+                    setLoginAttempts(newAttempts);
+                    if (newAttempts >= 3) {
+                        const lockUntil = Date.now() + 5 * 60 * 1000; // 5 minutes
+                        setLockoutTime(lockUntil);
+                        localStorage.setItem('laaba_scanner_lockout', lockUntil.toString());
+                        showToast("Locked for 5 mins", "error");
+                    } else {
+                        showToast(`Incorrect. ${3 - newAttempts} tries left.`, "error");
+                    }
+                }
+                setPasswordInput("");
+            };
+
+            const executeBackendAction = async (payload) => {
+                if (!GOOGLE_APPS_SCRIPT_DEPLOY_URL) {
+                    alert("WARNING: Deployment URL is empty.");
+                    return true;
+                }
+                setActionLoading(true);
+                try {
+                    const response = await fetch(GOOGLE_APPS_SCRIPT_DEPLOY_URL, {
+                        method: 'POST',
+                        body: JSON.stringify(payload),
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+                    });
+                    const result = await response.json();
+                    if (!result.success) throw new Error(result.error || "Action failed");
+                    
+                    // Optimistic UI updates
+                    if (payload.action === 'update_item') {
+                        setInventory(prev => prev.map(item => item["IMEI or Item Code"] === payload.item["IMEI or Item Code"] ? payload.item : item));
+                    } else if (payload.action === 'add_item') {
+                        setInventory(prev => [payload.item, ...prev]);
+                    } else if (payload.action === 'delete_item') {
+                        setInventory(prev => prev.filter(item => item["IMEI or Item Code"] !== payload.imei));
+                    }
+
+                    setTimeout(() => fetchData(true), 1500); 
+                    setActionLoading(false);
+                    return true;
+                } catch (err) {
+                    console.error(err);
+                    alert("Operation failed. Please try again.");
+                    setActionLoading(false);
+                    return false;
+                }
+            };
+
+            const filteredInventory = useMemo(() => {
+                if(!search) return inventory;
+                const terms = search.toLowerCase().trim().split(/\s+/);
+                return inventory.filter(item => {
+                    const str = Object.values(item).join(" ").toLowerCase();
+                    return terms.every(t => str.includes(t));
+                });
+            }, [inventory, search]);
+
+            const handleDelete = async (imei) => {
+                if(confirm(`Are you sure you want to permanently delete item:\n${imei}?`)) {
+                    await executeBackendAction({ action: 'delete_item', imei });
+                    setModalOpen(false);
+                }
+            };
+
+            if (!isLoggedIn) {
+                return (
+                    <div className="min-h-screen bg-[#f5f5f7] flex items-center justify-center p-4 fade-in">
+                        <div className="bg-white p-8 rounded-[32px] shadow-lg w-full max-w-sm border border-gray-100 text-center">
+                            <div className="w-20 h-20 bg-blue-600 rounded-[20px] mx-auto flex items-center justify-center text-white font-black text-4xl shadow-md mb-6">L</div>
+                            <h2 className="text-2xl font-bold text-gray-900 mb-1">Laaba Stock</h2>
+                            <p className="text-gray-500 text-sm mb-8">Enter access code</p>
+                            
+                            {lockoutTime && timeRemaining > 0 ? (
+                                <div className="bg-red-50 text-red-600 p-4 rounded-2xl text-sm font-medium mb-4 border border-red-100">
+                                    Too many attempts. Locked for {Math.floor(timeRemaining / 60)}m {timeRemaining % 60}s.
+                                </div>
+                            ) : (
+                                <form onSubmit={handleLogin}>
+                                    <input 
+                                        type="password" 
+                                        placeholder="Passcode" 
+                                        className="pro-input text-center text-xl tracking-[0.5em] mb-4"
+                                        value={passwordInput}
+                                        onChange={e => setPasswordInput(e.target.value)}
+                                        autoFocus
+                                    />
+                                    <button type="submit" className="pro-button primary w-full py-3.5 text-lg">Unlock</button>
+                                </form>
+                            )}
+                        </div>
+                        {/* Apple Toast HUD */}
+                        {toast.show && (
+                            <div className="fixed inset-0 z-[99999] pointer-events-none flex items-center justify-center">
+                                <div className="ios-toast">
+                                    {toast.type === "success" && <Icons.Check />}
+                                    {toast.type === "error" && <Icons.AlertTriangle />}
+                                    {toast.type === "loading" && <Icons.Loader />}
+                                    <span className="font-semibold text-[17px]">{toast.message}</span>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                );
+            }
+
+            return (
+                <div className="h-full flex flex-col bg-[#f5f5f7] relative min-h-screen fade-in">
+                    
+                    {/* Header */}
+                    <header className="bg-white/95 backdrop-blur-xl px-5 py-4 border-b border-gray-200 sticky top-0 z-20 flex justify-between items-center shadow-sm">
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center text-white font-black text-xl shadow-md">L</div>
+                            <div>
+                                <h1 className="font-black text-gray-900 leading-tight text-lg">Laaba Stock</h1>
+                                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Inventory Scanner</p>
+                            </div>
+                        </div>
+                        <button onClick={() => fetchData(false)} className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center text-blue-600 hover:bg-gray-200 transition-colors">
+                            <span className={loading ? "animate-spin text-blue-500" : ""}><Icons.Refresh /></span>
+                        </button>
+                    </header>
+
+                    {/* Search Bar */}
+                    <div className="p-4 sticky top-[73px] z-10 bg-[#f5f5f7]/95 backdrop-blur-md">
+                        <div className="relative shadow-sm rounded-2xl overflow-hidden">
+                            <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"><Icons.Search /></span>
+                            <input 
+                                type="text" 
+                                placeholder="Search Brand, Model, IMEI..." 
+                                value={search} 
+                                onChange={e=>setSearch(e.target.value)} 
+                                className="w-full bg-white border border-gray-200 pl-12 pr-4 py-3.5 text-base focus:outline-none focus:ring-2 focus:ring-blue-500 rounded-2xl font-medium" 
+                            />
+                        </div>
+                    </div>
+
+                    {/* Global Loading Overlay */}
+                    {actionLoading && (
+                        <div className="fixed inset-0 glass-overlay z-[9999] flex flex-col items-center justify-center fade-in">
+                            <div className="bg-white p-6 rounded-2xl shadow-2xl flex flex-col items-center">
+                                <div className="text-blue-600 mb-3"><Icons.Loader /></div>
+                                <span className="text-sm font-bold text-gray-900 tracking-wide">Syncing Data...</span>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Inventory List (Spacious Cards) */}
+                    <main className="flex-1 px-4 pb-24">
+                        {loading && inventory.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center py-20 text-gray-400">
+                                <div className="text-blue-500 mb-4"><Icons.Loader /></div>
+                                <p className="text-sm font-medium">Loading Inventory...</p>
+                            </div>
+                        ) : filteredInventory.length === 0 ? (
+                            <div className="text-center py-20 text-gray-400">
+                                <p className="text-sm font-medium">No items found.</p>
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                                {filteredInventory.map((item, i) => {
+                                    const statusText = String(item.Status || 'Available').trim();
+                                    const isSold = statusText.toLowerCase() === 'sold';
+                                    const isReturned = statusText.toLowerCase() === 'returned';
+                                    
+                                    let statusBadgeClass = 'bg-green-100 text-green-700 border-green-200';
+                                    if (isSold) statusBadgeClass = 'bg-red-100 text-red-700 border-red-200';
+                                    if (isReturned) statusBadgeClass = 'bg-orange-100 text-orange-700 border-orange-200';
+
+                                    return (
+                                        <div key={i} className="bg-white p-5 rounded-3xl shadow-sm border border-gray-200 flex flex-col transition-shadow hover:shadow-md">
+                                            <div className="flex justify-between items-start mb-4 gap-2">
+                                                <div>
+                                                    <h3 className="font-bold text-gray-900 leading-tight text-lg">{item.Brand} {item.Model}</h3>
+                                                    <p className="text-sm text-gray-500 mt-1 font-medium">{formatSpecsDisplay(item.Specs)} | {item.Color}</p>
+                                                </div>
+                                                <span className={`inline-block px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider border ${statusBadgeClass}`}>
+                                                    {statusText}
+                                                </span>
+                                            </div>
+                                            
+                                            <div className="bg-gray-50 p-3.5 rounded-2xl border border-gray-100 mb-5">
+                                                <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">IMEI / Serial</p>
+                                                <p className="font-mono text-base text-gray-900 font-bold break-all">{item["IMEI or Item Code"]}</p>
+                                            </div>
+
+                                            <div className="flex justify-between items-end mb-5">
+                                                <div>
+                                                    <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">Price</p>
+                                                    <p className="font-black text-blue-600 text-xl">LKR {parseFloat(item.Price || 0).toLocaleString()}</p>
+                                                </div>
+                                                <div className="text-right">
+                                                    <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">Stock</p>
+                                                    <p className="font-black text-gray-900 text-xl">{item.Quantity}</p>
+                                                </div>
+                                            </div>
+
+                                            <div className="flex gap-3 mt-auto pt-5 border-t border-gray-100">
+                                                <button onClick={() => { setEditItem(item); setModalOpen(true); }} className="flex-1 flex justify-center items-center gap-2 bg-gray-100 hover:bg-gray-200 text-gray-800 py-3 rounded-xl font-bold text-sm transition-colors">
+                                                    <Icons.Edit /> Edit Record
+                                                </button>
+                                                <button onClick={() => handleDelete(item["IMEI or Item Code"])} className="w-14 flex justify-center items-center bg-red-50 hover:bg-red-100 text-red-500 rounded-xl transition-colors">
+                                                    <Icons.Trash />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </main>
+
+                    {/* Floating Add Button */}
+                    <div className="fab" onClick={() => { setEditItem(null); setModalOpen(true); }} title="Add New Item">
+                        <Icons.Plus />
+                    </div>
+
+                    {/* Item Modal Component */}
+                    {modalOpen && <ItemPage item={editItem} onClose={() => setModalOpen(false)} onSave={async(form)=>{
+                        await executeBackendAction({ action: editItem?'update_item':'add_item', item: form });
+                        setModalOpen(false);
+                    }} />}
+
+                    {/* Apple Toast HUD */}
+                    {toast.show && (
+                        <div className="fixed inset-0 z-[99999] pointer-events-none flex items-center justify-center">
+                            <div className="ios-toast">
+                                {toast.type === "success" && <Icons.Check />}
+                                {toast.type === "error" && <Icons.AlertTriangle />}
+                                {toast.type === "loading" && <Icons.Loader />}
+                                <span className="font-semibold text-[17px]">{toast.message}</span>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // --- ITEM ADD/EDIT PAGE (iOS Native Screen Transition) ---
+        const ItemPage = ({ item, onClose, onSave }) => {
+            const [showScanner, setShowScanner] = useState(false);
+            const [reduceModalOpen, setReduceModalOpen] = useState(false);
+            const [reduceAmount, setReduceAmount] = useState("");
+
+            let initialRam = "", initialRom = "", initialOther = "";
+            if (item && item.Specs) {
+                if (item.Specs.startsWith('{')) {
+                    try {
+                        const parsed = JSON.parse(item.Specs);
+                        initialRam = parsed.RAM || "";
+                        initialRom = parsed.ROM || "";
+                        initialOther = parsed.Other || "";
+                    } catch(e) { initialOther = item.Specs; }
+                } else {
+                    initialOther = item.Specs;
+                }
+            }
+
+            const [form, setForm] = useState(() => {
+                let defaultForm = {
+                    "Select Phone or item": "", "IMEI or Item Code": "", "Brand": "", "Model": "", 
+                    "Color": "", "Price": "", "Category": "", "Status": "Available", "Quantity": "1", "Notes": ""
+                };
+                if (item) {
+                    let finalItem = { ...defaultForm, ...item };
+                    if (!finalItem.Status) finalItem.Status = "Available";
+                    return finalItem;
+                }
+                return defaultForm;
+            });
+
+            const [specs, setSpecs] = useState({ RAM: initialRam, ROM: initialRom, Other: initialOther });
+
+            const handleChange = (e) => {
+                const { name, value } = e.target;
+                let updatedForm = { ...form, [name]: value };
+                
+                // Smart auto-update status based on Qty
+                if (name === "Quantity") {
+                    const qty = parseInt(value, 10);
+                    const currentStatus = String(form.Status || "Available").toLowerCase().trim();
+                    if (qty <= 0) {
+                        updatedForm.Status = "Sold";
+                    } else if (qty > 0 && currentStatus === "sold") {
+                        updatedForm.Status = "Available";
+                    }
+                }
+                setForm(updatedForm);
+            };
+
+            const handleSpecChange = (e) => setSpecs({...specs, [e.target.name]: e.target.value});
+
+            const handleScanSuccess = (decodedText) => {
+                setForm(prev => ({ ...prev, "IMEI or Item Code": decodedText }));
+                setShowScanner(false);
+            };
+
+            const handleReduceConfirm = () => {
+                const amount = parseInt(reduceAmount, 10);
+                if (isNaN(amount) || amount <= 0) {
+                    alert("Please enter a valid amount to reduce.");
+                    return;
+                }
+                
+                let currentQty = parseInt(form.Quantity, 10);
+                if (isNaN(currentQty)) currentQty = 0;
+                
+                let newQty = currentQty - amount;
+                if (newQty <= 0) newQty = 0;
+                
+                let newStatus = String(form.Status || "Available").toLowerCase().trim();
+                if (newQty === 0) {
+                    newStatus = "Sold";
+                } else if (newQty > 0 && newStatus === "sold") {
+                    newStatus = "Available";
+                }
+                
+                if (newStatus === "sold") newStatus = "Sold";
+                if (newStatus === "available") newStatus = "Available";
+                
+                setForm({...form, Quantity: newQty.toString(), Status: newStatus});
+                setReduceModalOpen(false);
+                setReduceAmount("");
+            };
+
+            const handleSaveClick = () => {
+                if (!form["IMEI or Item Code"]) return alert("IMEI / Item Code is required!");
+                if (!form.Brand || !form.Model) return alert("Brand and Model are required!");
+
+                const finalForm = { ...form };
+                const specsObj = {};
+                
+                if (specs.RAM && specs.RAM.trim() !== "" && specs.RAM.trim().toLowerCase() !== "none") specsObj.RAM = specs.RAM.trim();
+                if (specs.ROM && specs.ROM.trim() !== "" && specs.ROM.trim().toLowerCase() !== "none") specsObj.ROM = specs.ROM.trim();
+                if (specs.Other && specs.Other.trim() !== "") specsObj.Other = specs.Other.trim();
+                
+                if (Object.keys(specsObj).length > 0) {
+                    finalForm.Specs = JSON.stringify(specsObj);
+                } else {
+                    finalForm.Specs = "";
+                }
+                onSave(finalForm);
+            };
+
+            return (
+                <div className="fixed inset-0 bg-[#f5f5f7] z-[70] flex flex-col slide-in-right overflow-hidden">
+                    
+                    {/* Header simulating a native Page transition */}
+                    <div className="bg-white/95 backdrop-blur-xl px-4 sm:px-6 py-4 border-b border-gray-200 flex justify-between items-center shrink-0 shadow-sm relative pt-[max(env(safe-area-inset-top),1rem)]">
+                        <button onClick={onClose} className="flex items-center text-blue-600 font-semibold text-[17px] gap-1 z-10 active:opacity-50">
+                            <Icons.Back />
+                            Back
+                        </button>
+                        <h3 className="font-black text-lg text-gray-900 absolute left-1/2 -translate-x-1/2 w-full text-center pointer-events-none">{item ? 'Edit Record' : 'New Record'}</h3>
+                        <button onClick={handleSaveClick} className="text-blue-600 font-bold text-[17px] z-10 active:opacity-50">Save</button>
+                    </div>
+                    
+                    {/* Scrollable Content Container */}
+                    <div className="flex-1 overflow-y-auto w-full p-4 sm:p-6">
+                        <div className="max-w-3xl mx-auto space-y-6 pb-24">
+                            
+                            {/* Classification */}
+                            <div className="bg-white rounded-3xl p-5 shadow-sm border border-gray-100">
+                                <h4 className="text-xs uppercase font-bold tracking-widest text-gray-400 mb-4 border-b border-gray-100 pb-2">Classification</h4>
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    <div>
+                                        <label className="text-sm font-semibold text-gray-600 block mb-2">Type</label>
+                                        <AutocompleteInput 
+                                            name="Select Phone or item" value={form["Select Phone or item"]} onChange={handleChange} 
+                                            options={DATASETS.Types} placeholder="Select or type..." className="font-bold text-gray-900"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="text-sm font-semibold text-gray-600 block mb-2">Category</label>
+                                        <AutocompleteInput 
+                                            name="Category" value={form.Category} onChange={handleChange} 
+                                            options={DATASETS.Categories} placeholder="Select or type..." className="font-bold text-gray-900"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="text-sm font-semibold text-gray-600 block mb-2">Status</label>
+                                        <AutocompleteInput 
+                                            name="Status" value={form.Status} onChange={handleChange} 
+                                            options={DATASETS.Statuses} placeholder="Select or type..." className="font-bold text-blue-600 bg-blue-50/50 border-blue-200"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Product Details */}
+                            <div className="bg-white rounded-3xl p-5 shadow-sm border border-gray-100">
+                                <h4 className="text-xs uppercase font-bold tracking-widest text-gray-400 mb-4 border-b border-gray-100 pb-2">Product Details</h4>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                                    <div>
+                                        <label className="text-sm font-semibold text-gray-600 block mb-2">Brand *</label>
+                                        <AutocompleteInput 
+                                            name="Brand" value={form.Brand} onChange={handleChange} 
+                                            options={DATASETS.Brands} placeholder="e.g. Apple" 
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="text-sm font-semibold text-gray-600 block mb-2">Model *</label>
+                                        <AutocompleteInput 
+                                            name="Model" value={form.Model} onChange={handleChange} 
+                                            options={DATASETS.Models} placeholder="e.g. iPhone 15 Pro" 
+                                        />
+                                    </div>
+                                </div>
+                                
+                                <div className="mb-4">
+                                    <label className="text-sm font-semibold text-gray-600 block mb-2">Primary Identifier (IMEI/Serial) *</label>
+                                    <div className="flex gap-3">
+                                        <input name="IMEI or Item Code" value={form["IMEI or Item Code"]} onChange={handleChange} disabled={!!item} placeholder="Enter IMEI or Scan" className="pro-input font-mono font-bold text-lg tracking-wider flex-1 text-gray-900" />
+                                        {!item && (
+                                            <button onClick={() => setShowScanner(true)} className="w-[52px] h-[52px] bg-gray-900 hover:bg-black text-white rounded-xl flex items-center justify-center shadow-lg shrink-0 transition-transform active:scale-95">
+                                                <Icons.Scan />
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    <div>
+                                        <label className="text-sm font-semibold text-gray-600 block mb-2">RAM</label>
+                                        <AutocompleteInput 
+                                            name="RAM" value={specs.RAM} onChange={handleSpecChange} 
+                                            options={DATASETS.RAMs} placeholder="e.g. 8GB" 
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="text-sm font-semibold text-gray-600 block mb-2">Storage (ROM)</label>
+                                        <AutocompleteInput 
+                                            name="ROM" value={specs.ROM} onChange={handleSpecChange} 
+                                            options={DATASETS.ROMs} placeholder="e.g. 256GB" 
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="text-sm font-semibold text-gray-600 block mb-2">Color</label>
+                                        <AutocompleteInput 
+                                            name="Color" value={form.Color} onChange={handleChange} 
+                                            options={DATASETS.Colors} placeholder="e.g. Midnight Black" 
+                                        />
+                                    </div>
+                                </div>
+                                <div className="mt-4"><label className="text-sm font-semibold text-gray-600 block mb-2">Other Specs</label><input name="Other" value={specs.Other} onChange={handleSpecChange} placeholder="Any other hardware details..." className="pro-input text-gray-600" /></div>
+                            </div>
+
+                            {/* Inventory & Pricing */}
+                            <div className="bg-white rounded-3xl p-5 shadow-sm border border-gray-100">
+                                <h4 className="text-xs uppercase font-bold tracking-widest text-gray-400 mb-4 border-b border-gray-100 pb-2">Inventory & Pricing</h4>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                                    <div><label className="text-sm font-semibold text-gray-600 block mb-2">Unit Price (LKR)</label><input name="Price" type="number" value={form.Price} onChange={handleChange} placeholder="0" className="pro-input font-black text-blue-600 text-xl" /></div>
+                                    <div>
+                                        <label className="text-sm font-semibold text-gray-600 block mb-2">Stock Quantity</label>
+                                        <div className="flex gap-3">
+                                            <input name="Quantity" type="number" value={form.Quantity} onChange={handleChange} className="pro-input font-bold text-xl text-center flex-1" />
+                                            {item && (
+                                                <button type="button" onClick={() => setReduceModalOpen(true)} className="bg-red-50 text-red-600 hover:bg-red-100 px-5 py-3 rounded-xl font-bold transition-colors shadow-sm shrink-0 active:scale-95">
+                                                    Reduce
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                                <div><label className="text-sm font-semibold text-gray-600 block mb-2">Internal Notes</label><textarea name="Notes" value={form.Notes} onChange={handleChange} placeholder="Add any internal remarks here..." className="pro-input min-h-[100px] resize-none"></textarea></div>
+                            </div>
+
+                        </div>
+                    </div>
+
+                    {/* Direct Scanner Overlay */}
+                    {showScanner && <BarcodeScanner onScan={handleScanSuccess} onClose={() => setShowScanner(false)} />}
+                    
+                    {/* Reduce Stock Alert Box */}
+                    {reduceModalOpen && (
+                        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[90] flex items-center justify-center p-4 fade-in">
+                            <div className="bg-white w-full max-w-xs rounded-[24px] shadow-2xl flex flex-col overflow-hidden border border-gray-100">
+                                <div className="px-6 py-5 border-b border-gray-100 bg-gray-50 flex justify-between items-center">
+                                    <h3 className="font-bold text-gray-900 text-lg">Reduce Stock</h3>
+                                    <button onClick={() => { setReduceModalOpen(false); setReduceAmount(""); }} className="w-8 h-8 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center hover:bg-gray-300 font-bold">✕</button>
+                                </div>
+                                <div className="p-8">
+                                    <label className="text-xs font-bold text-gray-500 uppercase tracking-widest block mb-4 text-center">Amount to Reduce</label>
+                                    <input 
+                                        type="number" 
+                                        placeholder="1" 
+                                        className="w-full bg-red-50 border border-red-100 text-center font-black text-red-600 text-4xl py-4 rounded-2xl outline-none focus:ring-4 focus:ring-red-500/20" 
+                                        value={reduceAmount} 
+                                        onChange={e => setReduceAmount(e.target.value)} 
+                                        autoFocus
+                                    />
+                                </div>
+                                <div className="px-6 py-5 border-t border-gray-100 bg-gray-50 flex gap-3">
+                                    <button onClick={() => { setReduceModalOpen(false); setReduceAmount(""); }} className="flex-1 pro-button secondary py-3">Cancel</button>
+                                    <button onClick={handleReduceConfirm} className="flex-1 pro-button primary bg-red-500 hover:bg-red-600 border-none py-3 shadow-[0_4px_14px_rgba(239,68,68,0.3)]">Apply</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
