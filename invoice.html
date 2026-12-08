@@ -341,6 +341,7 @@
                                     <div className="flex items-center justify-between w-full sm:w-auto gap-4 sm:gap-6">
                                         <div className="text-left sm:text-right">
                                             <h2 className="text-[18px] sm:text-[24px] font-black text-[#007aff] tracking-widest uppercase leading-none mb-1.5">INVOICE</h2>
+                                            <div className="text-[8px] text-gray-600 mb-1">Reg. No: WP/GAM/GM/2026/00326</div>
                                             <div className="flex flex-col gap-[2px] text-[8px] sm:text-[10px] text-gray-800 font-medium">
                                                 <div className="flex sm:justify-end gap-2"><span className="text-gray-500 uppercase tracking-widest text-[7px] sm:text-[8px] font-bold">Invoice No:</span><span className="font-bold">{invoiceId}</span></div>
                                                 <div className="flex sm:justify-end gap-2"><span className="text-gray-500 uppercase tracking-widest text-[7px] sm:text-[8px] font-bold">Date:</span><span className="font-bold">{date}</span></div>
@@ -409,6 +410,7 @@
                                                             {!item?.isExchange ? (
                                                                 <div className="text-[8px] sm:text-[9px] font-semibold text-gray-700 leading-snug flex flex-col gap-0.5">
                                                                     {wText.length > 0 ? wText.map((w, i) => <div key={i}>{w}</div>) : <span className="text-gray-400 italic font-medium">N/A</span>}
+                                                                    {item?.warranty?.displayExclusion === true && <div style={{ display: 'inline-block', border: '2px solid #92400e', borderRadius: '6px', padding: '4px 6px', marginTop: '5px', color: '#92400e', fontSize: '8px', fontWeight: 800, lineHeight: 1.4, textTransform: 'uppercase', letterSpacing: '0.3px' }}>No warranty<br />Display / Green line / Green screen</div>}
                                                                 </div>
                                                             ) : (
                                                                 <span className="text-[8.5px] text-gray-400 italic">N/A</span>

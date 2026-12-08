@@ -468,7 +468,8 @@ const { useState, useEffect, useMemo, useRef } = React;
             }
             return specsStr;
         };
-        const WARRANTY_OPTIONS = ["None", "1 Week", "2 Weeks", "1 Month", "2 Months", "3 Months", "6 Months", "1 Year", "3 Years", "Custom"];
+        const WARRANTY_OPTIONS = ["None", "1 Week", "2 Weeks", "1 Month", "2 Months", "3 Months", "5 Months", "6 Months", "1 Year", "3 Years", "Custom"];
+        const WarrantyExclusionStamp = ({ warranty }) => warranty?.displayExclusion === true ? React.createElement("div", { style: { display: 'inline-block', border: '2px solid #92400e', borderRadius: '6px', padding: '4px 6px', marginTop: '5px', color: '#92400e', fontSize: '8px', fontWeight: 800, lineHeight: 1.4, textTransform: 'uppercase', letterSpacing: '0.3px' } }, "No warranty", React.createElement("br"), "Display / Green line / Green screen") : null;
         const isWarrantyExpired = (endDateStr) => {
             if (!endDateStr || endDateStr === 'None' || endDateStr === 'N/A')
                 return false;
@@ -1057,6 +1058,7 @@ const { useState, useEffect, useMemo, useRef } = React;
             throw new Error(errors.join(' | '));
         };
         const sanitizeWarrantyForSave = (warranty = {}) => ({
+            displayExclusion: warranty.displayExclusion === true,
             p2p: warranty.p2p || warranty.p2pType || 'None',
             p2pEnd: warranty.p2pEnd || '',
             battery: warranty.battery || warranty.batteryType || 'None',
@@ -1816,6 +1818,7 @@ const { useState, useEffect, useMemo, useRef } = React;
                         "IMEI or Item Code": i.displayImei || i["IMEI or Item Code"],
                         finalPrice: fPrice,
                         warranty: {
+                            displayExclusion: i.warranty.displayExclusion === true,
                             p2p: i.warranty.p2pType === 'Custom' ? i.warranty.p2pCustom : i.warranty.p2pType,
                             p2pEnd: i.warranty.p2pEnd,
                             battery: i.warranty.batteryType === 'Custom' ? i.warranty.batteryCustom : i.warranty.batteryType,
@@ -1945,6 +1948,9 @@ const { useState, useEffect, useMemo, useRef } = React;
                                 React.createElement("button", { type: "button", onClick: () => updateCartQty(item["Original IMEI"] || item["IMEI or Item Code"], 1), className: "w-6 h-6 bg-white rounded shadow-sm text-gray-600 font-bold flex items-center justify-center hover:bg-gray-50" }, "+"))),
                         !item.isExchange && (React.createElement("div", { className: "bg-gray-50 rounded-xl p-3 border border-gray-100" },
                             React.createElement("div", { className: "text-[10px] font-bold text-gray-400 mb-2 uppercase tracking-wider" }, "Warranty Settings"),
+                            React.createElement("label", { className: "flex items-center gap-2 mb-3 text-xs font-semibold text-amber-800 cursor-pointer" },
+                                React.createElement("input", { type: "checkbox", checked: item.warranty.displayExclusion === true, onChange: e => { const checked = e.target.checked; setCart(current => current.map(entry => entry === item ? { ...entry, warranty: { ...entry.warranty, displayExclusion: checked } } : entry)); } }),
+                                "No warranty: Display, Green line, Green screen"),
                             React.createElement("div", { className: "grid grid-cols-2 md:grid-cols-4 gap-2" },
                                 React.createElement("div", null,
                                     React.createElement("label", { className: "text-[10px] font-medium text-gray-600 block mb-1" }, "Phone to Phone"),
@@ -2683,6 +2689,7 @@ const { useState, useEffect, useMemo, useRef } = React;
                                             React.createElement("td", { className: "px-5 py-4 align-top font-mono text-xs text-gray-600 break-all" }, item.displayImei || item["IMEI or Item Code"]),
                                             React.createElement("td", { className: "px-5 py-4 align-top text-[11px]" }, !item.isExchange ? (React.createElement("div", { className: "space-y-1" },
                                                 renderWarrantyRow("Phone to Phone Warranty", item.warranty.p2p, item.warranty.p2pEnd),
+                                                React.createElement(WarrantyExclusionStamp, { warranty: item.warranty }),
                                                 renderWarrantyRow("Battery Warranty", item.warranty.battery, item.warranty.batteryEnd),
                                                 renderWarrantyRow("Software Warranty", item.warranty.software, item.warranty.softwareEnd),
                                                 renderWarrantyRow("General Warranty", item.warranty.global, item.warranty.globalEnd),
@@ -3029,6 +3036,7 @@ const { useState, useEffect, useMemo, useRef } = React;
                                             React.createElement("td", { className: "px-5 py-4 align-top font-mono text-xs text-gray-600 break-all" }, item.displayImei || item["IMEI or Item Code"]),
                                             React.createElement("td", { className: "px-5 py-4 align-top text-[11px]" }, !item.isExchange ? (React.createElement("div", { className: "space-y-1" },
                                                 item.warranty?.p2p && item.warranty.p2p !== 'None' && renderWarrantyRow("P2P", item.warranty.p2p, item.warranty.p2pEnd),
+                                                React.createElement(WarrantyExclusionStamp, { warranty: item.warranty }),
                                                 item.warranty?.battery && item.warranty.battery !== 'None' && renderWarrantyRow("Battery", item.warranty.battery, item.warranty.batteryEnd),
                                                 item.warranty?.software && item.warranty.software !== 'None' && renderWarrantyRow("Software", item.warranty.software, item.warranty.softwareEnd),
                                                 item.warranty?.global && item.warranty.global !== 'None' && renderWarrantyRow("Global", item.warranty.global, item.warranty.globalEnd))) : React.createElement("span", { className: "text-gray-400 text-xs italic" }, "N/A")),
@@ -3063,6 +3071,7 @@ const { useState, useEffect, useMemo, useRef } = React;
                         React.createElement("div", { className: "flex items-center gap-5" },
                             React.createElement("div", { className: "text-right" },
                                 React.createElement("h2", { className: "text-[22px] font-black text-blue-600 tracking-widest uppercase leading-none mb-1.5" }, "INVOICE"),
+                                React.createElement("div", { className: "text-[8px] text-gray-600 mb-1" }, "Reg. No: WP/GAM/GM/2026/00326"),
                                 React.createElement("div", { className: "flex flex-col gap-0.5 text-[9px] text-gray-700" },
                                     React.createElement("div", { className: "flex justify-end gap-1" },
                                         React.createElement("span", null, "ID:"),
@@ -3122,6 +3131,7 @@ const { useState, useEffect, useMemo, useRef } = React;
                                     React.createElement("td", { className: "py-2 pr-2 font-mono text-[10px] text-gray-800 break-all max-w-[130px] leading-tight" }, item.displayImei || item["IMEI or Item Code"]),
                                     React.createElement("td", { className: "py-2 pr-2" }, !item.isExchange ? (React.createElement("div", { className: "flex flex-col text-[8.5px] gap-0.5" },
                                         formatW("Phone to Phone", item.warranty.p2p),
+                                        React.createElement(WarrantyExclusionStamp, { warranty: item.warranty }),
                                         formatW("Battery", item.warranty.battery),
                                         formatW("Software", item.warranty.software),
                                         formatW("Warranty", item.warranty.global),
